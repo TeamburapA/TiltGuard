@@ -4,8 +4,8 @@
 *EA สำหรับ MT5 ที่กันไม่ให้คุณเทรดตามอารมณ์* — [ภาษาไทยด้านล่าง](#ภาษาไทย)
 
 <p>
-  <img src="docs/panel-unlocked.png" width="300" alt="TiltGuard panel - trading allowed">
-  <img src="docs/panel-locked.png" width="300" alt="TiltGuard panel - locked">
+  <img src="docs/panel-unlocked.png" width="400" alt="TiltGuard panel - trading allowed">
+  <img src="docs/panel-locked.png" width="400" alt="TiltGuard panel - locked">
 </p>
 
 ---
@@ -25,9 +25,11 @@ Lost two trades in a row and want to win it back right now? TiltGuard locks your
 - **On-chart status panel** in English or Thai
 - **Reset button** for testing, shown only on demo accounts
 
-<img src="docs/alert-blocked.png" width="420" alt="Alert when a trade is blocked">
-
 ### Install
+
+**Easiest:** download `TiltGuard.ex5` from the [latest release](../../releases/latest), put it in `MQL5/Experts/` (MT5: **File → Open Data Folder**), restart MT5 or right-click **Expert Advisors → Refresh** in Navigator, then continue from step 4.
+
+**From source:**
 
 1. Download `TiltGuard.mq5` from this repo
 2. In MT5: **File → Open Data Folder**, put the file in `MQL5/Experts/`
@@ -88,7 +90,13 @@ Set `Max consecutive losses` = 1 to test quickly.
 - **กล่องสถานะบนกราฟ** เลือกได้ทั้งภาษาอังกฤษและไทย
 - **ปุ่มล้างล็อก** ใช้ทดสอบซ้ำได้ มีเฉพาะในบัญชี Demo
 
+<img src="docs/alert-blocked.png" width="420" alt="แจ้งเตือนเมื่อออเดอร์ถูกปิด">
+
 ### ติดตั้ง
+
+**ง่ายที่สุด:** โหลด `TiltGuard.ex5` จาก [Release ล่าสุด](../../releases/latest) วางไว้ใน `MQL5/Experts/` (ใน MT5 ไปที่ **File → Open Data Folder**) แล้วปิดเปิด MT5 ใหม่ หรือคลิกขวาที่ **Expert Advisors → Refresh** ใน Navigator จากนั้นทำต่อตั้งแต่ข้อ 4
+
+**จากซอร์สโค้ด:**
 
 1. ดาวน์โหลด `TiltGuard.mq5` จาก repo นี้
 2. ใน MT5 ไปที่ **File → Open Data Folder** แล้ววางไฟล์ไว้ใน `MQL5/Experts/`

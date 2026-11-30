@@ -4,3 +4,6 @@
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Release files (uploaded to GitHub Releases)
+release/
