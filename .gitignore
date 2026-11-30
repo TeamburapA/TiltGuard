@@ -1,0 +1,6 @@
+# Compiled MQL5 (attach to GitHub Releases instead)
+*.ex5
+*.log
+
+# Local Claude Code settings
+.claude/settings.local.json
