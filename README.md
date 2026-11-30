@@ -18,7 +18,10 @@ Lost two trades in a row and want to win it back right now? TiltGuard locks your
 
 - **N consecutive losses** → locked until the next day (default 2)
 - **Daily loss over X%** of start-of-day balance → locked until the next day (default 3%)
-- **Max lot per order** for EURUSD, GBPUSD, XAUUSD and other symbols (broker suffixes like `EURUSDz` or `XAUUSD.m` are supported)
+- **Lot limit, your choice of mode** for EURUSD, GBPUSD, XAUUSD and other symbols (broker suffixes like `EURUSDz` or `XAUUSD.m` are supported):
+  - **Fixed max lot** per order
+  - **Lot per 1,000 of balance**: grows and shrinks with your account (uses start-of-day balance)
+  - **Risk % per trade**: Stop Loss required within a grace period; trades risking more than your limit are closed
 - **No lot increase after a loss**: the next trade can't be bigger than the losing one
 - **Pending orders** placed while locked are deleted
 - **Hard to cheat**: restarting MT5, re-attaching the EA, or loosening the inputs doesn't unlock it
@@ -49,8 +52,16 @@ Lost two trades in a row and want to win it back right now? TiltGuard locks your
 | Max daily loss % | 3.0 | Daily loss as % of start-of-day balance before locking (0 = off) |
 | No lot increase after loss | true | Next trade can't be bigger than the losing one |
 | Reset hour | 0 | Hour the new trading day starts (broker server time) |
-| Max lot EURUSD / GBPUSD / XAUUSD / Other | 0.10 / 0.10 / 0.05 / 0.10 | Max lot per order (0 = no limit) |
+| Lot limit mode | Fixed max lot | `Fixed max lot`, `Lot per 1,000 of balance`, or `Risk % per trade` |
+| *Fixed:* Max lot EURUSD / GBPUSD / XAUUSD / Other | 0.10 / 0.10 / 0.05 / 0.10 | Max lot per order (0 = no limit) |
+| *Per balance:* Lot per 1,000 EURUSD / GBPUSD / XAUUSD / Other | 0.01 / 0.01 / 0.005 / 0.01 | Lot allowed per 1,000 of start-of-day balance, rounded down (never below the broker's minimum lot) |
+| *Risk:* Max risk per trade % | 1.0 | Loss at Stop Loss as % of start-of-day balance |
+| *Risk:* SL grace seconds | 30 | Time to set a Stop Loss after opening; no SL by then → closed |
 | Language | English | Panel and alert language (English / Thai) |
+
+Defaults are placeholders. Set the numbers that match your own trading plan.
+
+**Risk mode notes:** a position is closed if its Stop Loss is removed or moved so the risk goes above the limit. Positions opened before you switched to risk mode are not checked.
 
 ### Testing on a demo account
 
@@ -83,7 +94,10 @@ Set `Max consecutive losses` = 1 to test quickly.
 
 - **แพ้ติดกันครบ N ไม้** → ล็อกถึงวันใหม่ (ค่าเริ่มต้น 2 ไม้)
 - **ขาดทุนวันนี้เกิน X%** → ล็อกถึงวันใหม่ (ค่าเริ่มต้น 3%)
-- **จำกัด lot สูงสุด** แยกตามคู่เงิน EURUSD, GBPUSD, XAUUSD และคู่อื่นๆ (รองรับชื่อที่มีตัวต่อท้าย เช่น `EURUSDz`, `XAUUSD.m`)
+- **จำกัด lot เลือกได้ 3 แบบ** แยกตามคู่เงิน EURUSD, GBPUSD, XAUUSD และคู่อื่นๆ (รองรับชื่อที่มีตัวต่อท้าย เช่น `EURUSDz`, `XAUUSD.m`)
+  - **lot คงที่** ต่อออเดอร์
+  - **lot ต่อทุก 1,000 ของยอดเงิน** เพิ่มหรือลดตามพอร์ต (คิดจากยอดเงินต้นวัน)
+  - **ความเสี่ยง % ต่อไม้** ต้องตั้ง Stop Loss ภายในเวลาที่กำหนด ถ้าเสี่ยงเกินกำหนด ออเดอร์จะถูกปิด
 - **ห้ามเพิ่ม lot หลังแพ้** ไม้ถัดไปต้องไม่ใหญ่กว่าไม้ที่เพิ่งแพ้
 - **ลบ pending order** ที่ตั้งระหว่างล็อก
 - **กันโกงตัวเอง** ปิดเปิด MT5 ใหม่ ถอดแล้วใส่ EA ใหม่ หรือแก้ค่ากฎให้หลวมขึ้น ล็อกก็ยังอยู่จนถึงวันใหม่
@@ -117,8 +131,16 @@ Set `Max consecutive losses` = 1 to test quickly.
 | Max daily loss % | 3.0 | ขาดทุนวันนี้กี่ % ของยอดเงินต้นวันแล้วล็อก (0 = ปิด) |
 | No lot increase after loss | true | ห้ามเปิด lot ใหญ่กว่าไม้ที่เพิ่งแพ้ |
 | Reset hour | 0 | วันใหม่เริ่มกี่โมง (เวลาเซิร์ฟเวอร์โบรกเกอร์) |
-| Max lot EURUSD / GBPUSD / XAUUSD / Other | 0.10 / 0.10 / 0.05 / 0.10 | lot สูงสุดต่อออเดอร์ (0 = ไม่จำกัด) |
+| Lot limit mode | Fixed max lot | `Fixed max lot` (lot คงที่), `Lot per 1,000 of balance` (ตามยอดเงิน) หรือ `Risk % per trade` (ตามความเสี่ยง) |
+| *Fixed:* Max lot EURUSD / GBPUSD / XAUUSD / Other | 0.10 / 0.10 / 0.05 / 0.10 | lot สูงสุดต่อออเดอร์ (0 = ไม่จำกัด) |
+| *Per balance:* Lot per 1,000 EURUSD / GBPUSD / XAUUSD / Other | 0.01 / 0.01 / 0.005 / 0.01 | lot ต่อทุก 1,000 ของยอดเงินต้นวัน ปัดลง (ไม่ต่ำกว่า lot ขั้นต่ำของโบรกเกอร์) |
+| *Risk:* Max risk per trade % | 1.0 | ขาดทุนที่ Stop Loss คิดเป็นกี่ % ของยอดเงินต้นวัน |
+| *Risk:* SL grace seconds | 30 | เวลาให้ตั้ง Stop Loss หลังเปิดออเดอร์ ถ้าไม่ตั้ง ออเดอร์จะถูกปิด |
 | Language | English | ภาษาบนกล่องสถานะและแจ้งเตือน (อังกฤษ / ไทย) |
+
+ค่าเริ่มต้นเป็นแค่ตัวอย่าง ให้ตั้งตัวเลขตามแผนเทรดของคุณเอง
+
+**หมายเหตุโหมด Risk:** ถ้าลบ Stop Loss ออก หรือเลื่อน SL จนความเสี่ยงเกินกำหนด ออเดอร์จะถูกปิด ส่วนออเดอร์ที่เปิดไว้ก่อนเปลี่ยนมาใช้โหมดนี้จะไม่ถูกเช็ก
 
 ### ทดสอบใน Demo
 

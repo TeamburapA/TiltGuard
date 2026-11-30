@@ -3,15 +3,15 @@
 //|  Stops emotional / revenge trading on MT5 manual trades.         |
 //|  - Locks trading after N consecutive losses                      |
 //|  - Locks trading after daily loss % limit                        |
-//|  - Caps lot size per symbol                                      |
+//|  - Limits lot size: fixed, per balance, or risk % with SL        |
 //|  - Blocks increasing lot right after a loss                      |
 //|  While locked, any new position is closed immediately.           |
 //|                                                                  |
-//|  Trial version 0.1 - test on a DEMO account first.               |
+//|  Test on a DEMO account first.                                   |
 //+------------------------------------------------------------------+
 #property copyright   "TiltGuard contributors (MIT License)"
-#property version     "1.00"
-#property description "Locks trading after consecutive losses or a daily loss limit, and caps lot size."
+#property version     "1.10"
+#property description "Locks trading after consecutive losses or a daily loss limit, and limits lot size."
 
 #include <Trade\Trade.mqh>
 
@@ -21,17 +21,37 @@ enum ENUM_TG_LANG
    TG_LANG_EN = 1  // English
   };
 
+enum ENUM_TG_LOT_MODE
+  {
+   TG_LOT_FIXED       = 0, // Fixed max lot
+   TG_LOT_PER_BALANCE = 1, // Lot per 1,000 of balance
+   TG_LOT_RISK        = 2  // Risk % per trade (Stop Loss required)
+  };
+
 input group "Rules / กฎ"
 input int          InpMaxConsecLosses        = 2;     // Max consecutive losses before lock (0 = off)
 input double       InpMaxDailyLossPct        = 3.0;   // Max daily loss % of start-of-day balance (0 = off)
 input bool         InpNoLotIncreaseAfterLoss = true;  // Next trade after a loss can't be bigger than the losing one
 input int          InpResetHour              = 0;     // New trading day starts at this hour (broker server time)
 
-input group "Max lot per order / lot สูงสุดต่อออเดอร์ (0 = no limit)"
+input group "Lot limit mode / รูปแบบการจำกัด lot"
+input ENUM_TG_LOT_MODE InpLotMode            = TG_LOT_FIXED; // Lot limit mode
+
+input group "Mode: Fixed max lot per order (0 = no limit)"
 input double       InpMaxLotEURUSD           = 0.10;  // EURUSD
 input double       InpMaxLotGBPUSD           = 0.10;  // GBPUSD
 input double       InpMaxLotXAUUSD           = 0.05;  // XAUUSD / GOLD
 input double       InpMaxLotOther            = 0.10;  // Other symbols
+
+input group "Mode: Lot per 1,000 of start-of-day balance (0 = no limit)"
+input double       InpPerKEURUSD             = 0.01;  // EURUSD
+input double       InpPerKGBPUSD             = 0.01;  // GBPUSD
+input double       InpPerKXAUUSD             = 0.005; // XAUUSD / GOLD
+input double       InpPerKOther              = 0.01;  // Other symbols
+
+input group "Mode: Risk % per trade"
+input double       InpMaxRiskPct             = 1.0;   // Max risk per trade, % of start-of-day balance
+input int          InpSlGraceSec             = 30;    // Seconds allowed to set a Stop Loss after opening
 
 input group "Display / การแสดงผล"
 input ENUM_TG_LANG InpLanguage               = TG_LANG_EN; // Language
@@ -106,17 +126,91 @@ datetime DayStartFor(const datetime t)
    return s;
   }
 
-double MaxLotFor(const string symbol)
+//--- symbol groups used by the lot settings
+#define TG_GRP_EURUSD 0
+#define TG_GRP_GBPUSD 1
+#define TG_GRP_XAUUSD 2
+#define TG_GRP_OTHER  3
+
+int GroupOf(const string symbol)
   {
    string s = symbol;
    StringToUpper(s);
    if(StringFind(s, "EURUSD") >= 0)
-      return InpMaxLotEURUSD;
+      return TG_GRP_EURUSD;
    if(StringFind(s, "GBPUSD") >= 0)
-      return InpMaxLotGBPUSD;
+      return TG_GRP_GBPUSD;
    if(StringFind(s, "XAUUSD") >= 0 || StringFind(s, "GOLD") >= 0)
-      return InpMaxLotXAUUSD;
+      return TG_GRP_XAUUSD;
+   return TG_GRP_OTHER;
+  }
+
+string GroupName(const int grp)
+  {
+   switch(grp)
+     {
+      case TG_GRP_EURUSD: return "EURUSD";
+      case TG_GRP_GBPUSD: return "GBPUSD";
+      case TG_GRP_XAUUSD: return "XAUUSD";
+     }
+   return L("อื่นๆ", "Other");
+  }
+
+double FixedLotOf(const int grp)
+  {
+   switch(grp)
+     {
+      case TG_GRP_EURUSD: return InpMaxLotEURUSD;
+      case TG_GRP_GBPUSD: return InpMaxLotGBPUSD;
+      case TG_GRP_XAUUSD: return InpMaxLotXAUUSD;
+     }
    return InpMaxLotOther;
+  }
+
+double PerKLotOf(const int grp)
+  {
+   switch(grp)
+     {
+      case TG_GRP_EURUSD: return InpPerKEURUSD;
+      case TG_GRP_GBPUSD: return InpPerKGBPUSD;
+      case TG_GRP_XAUUSD: return InpPerKXAUUSD;
+     }
+   return InpPerKOther;
+  }
+
+// Per-balance lot, rounded down to the volume step, never below the minimum lot.
+double PerBalanceLot(const double perK, const double step, const double minLot)
+  {
+   if(perK <= 0.0 || g_startBalance <= 0.0)
+      return 0.0;
+   double raw = perK * g_startBalance / 1000.0;
+   double lot = (step > 0.0) ? MathFloor(raw / step + 1e-9) * step : raw;
+   if(lot < minLot)
+      lot = minLot;
+   return lot;
+  }
+
+// Max lot for a symbol in the current mode. 0 = no lot cap (risk mode uses risk % instead).
+double MaxLotFor(const string symbol)
+  {
+   int grp = GroupOf(symbol);
+   if(InpLotMode == TG_LOT_FIXED)
+      return FixedLotOf(grp);
+   if(InpLotMode == TG_LOT_PER_BALANCE)
+      return PerBalanceLot(PerKLotOf(grp),
+                           SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP),
+                           SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN));
+   return 0.0;
+  }
+
+// Same as MaxLotFor, for the panel (no real symbol: assume 0.01 lot steps).
+double MaxLotForGroup(const int grp)
+  {
+   if(InpLotMode == TG_LOT_FIXED)
+      return FixedLotOf(grp);
+   if(InpLotMode == TG_LOT_PER_BALANCE)
+      return PerBalanceLot(PerKLotOf(grp), 0.01, 0.01);
+   return 0.0;
   }
 
 bool IsTradingDeal(const ulong dealTicket)
@@ -291,6 +385,72 @@ string BlockReason(const string symbol, const double volume, const datetime open
    return "";
   }
 
+//+------------------------------------------------------------------+
+//| Risk % mode                                                      |
+//+------------------------------------------------------------------+
+#define TG_WAIT "__WAIT__"
+
+// Positions opened before risk mode was switched on are not checked.
+datetime RiskModeSince()
+  {
+   return (datetime)GvGet("riskSince", 0);
+  }
+
+void UpdateRiskModeSince()
+  {
+   if(InpLotMode == TG_LOT_RISK)
+     {
+      if(!GlobalVariableCheck(GvPrefix() + "riskSince"))
+         GvSet("riskSince", (double)TimeTradeServer());
+     }
+   else
+      GlobalVariableDel(GvPrefix() + "riskSince");
+  }
+
+// Risk of the currently selected position as % of start-of-day balance. -1 = can't compute.
+double PositionRiskPct(const string symbol, const long posType, const double volume,
+                       const double openPrice, const double sl)
+  {
+   if(g_startBalance <= 0.0)
+      return -1.0;
+   ENUM_ORDER_TYPE type = (posType == POSITION_TYPE_BUY) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   double profit = 0.0;
+   if(!OrderCalcProfit(type, symbol, volume, openPrice, sl, profit))
+      return -1.0;
+   return MathMax(0.0, -profit) / g_startBalance * 100.0;
+  }
+
+// "" = ok, TG_WAIT = still inside the SL grace period, otherwise the reason to close.
+string RiskReason(const string symbol, const long posType, const double volume, const double openPrice,
+                  const double sl, const datetime openTime, const bool allowGrace)
+  {
+   if(InpLotMode != TG_LOT_RISK || InpMaxRiskPct <= 0.0)
+      return "";
+   if(openTime < RiskModeSince())
+      return "";
+
+   if(sl <= 0.0)
+     {
+      if(allowGrace && TimeTradeServer() < openTime + MathMax(0, InpSlGraceSec))
+         return TG_WAIT;
+      return allowGrace
+             ? L("ไม่ได้ตั้ง Stop Loss ภายใน " + IntegerToString(InpSlGraceSec) + " วินาที",
+                 "No Stop Loss set within " + IntegerToString(InpSlGraceSec) + " seconds")
+             : L("Stop Loss ถูกลบออก", "Stop Loss was removed");
+     }
+
+   double risk = PositionRiskPct(symbol, posType, volume, openPrice, sl);
+   if(risk < 0.0)
+     {
+      Print("TiltGuard: ", L("คำนวณความเสี่ยงไม่ได้ ", "Can't calculate risk for "), symbol);
+      return "";
+     }
+   if(risk > InpMaxRiskPct + 1e-6)
+      return L("ความเสี่ยง " + DoubleToString(risk, 2) + "% เกินกำหนด " + DoubleToString(InpMaxRiskPct, 2) + "%",
+               "Risk " + DoubleToString(risk, 2) + "% is above the limit " + DoubleToString(InpMaxRiskPct, 2) + "%");
+   return "";
+  }
+
 void Notify(const string symbol, const string why)
   {
    string msg = "TiltGuard: " + L("ปิดออเดอร์ ", "Closed ") + symbol + " - " + why;
@@ -310,19 +470,37 @@ void Enforce()
       if(ticket == 0)
          continue;
 
-      ulong posId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
-      if(IsOkPos(posId))
-         continue;
+      ulong    posId     = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      string   symbol    = PositionGetString(POSITION_SYMBOL);
+      double   volume    = PositionGetDouble(POSITION_VOLUME);
+      datetime openTime  = (datetime)PositionGetInteger(POSITION_TIME);
+      long     posType   = PositionGetInteger(POSITION_TYPE);
+      double   openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+      double   sl        = PositionGetDouble(POSITION_SL);
 
-      string   symbol   = PositionGetString(POSITION_SYMBOL);
-      double   volume   = PositionGetDouble(POSITION_VOLUME);
-      datetime openTime = (datetime)PositionGetInteger(POSITION_TIME);
-
-      string why = BlockReason(symbol, volume, openTime);
-      if(why == "")
+      string why = "";
+      if(!IsOkPos(posId))
         {
-         MarkOk(posId);
-         continue;
+         // New position: lock / lot checks, then risk check (with SL grace period)
+         why = BlockReason(symbol, volume, openTime);
+         if(why == "")
+           {
+            why = RiskReason(symbol, posType, volume, openPrice, sl, openTime, true);
+            if(why == TG_WAIT)
+               continue;
+           }
+         if(why == "")
+           {
+            MarkOk(posId);
+            continue;
+           }
+        }
+      else
+        {
+         // Accepted position: in risk mode keep checking SL (removed or moved wider)
+         why = RiskReason(symbol, posType, volume, openPrice, sl, openTime, false);
+         if(why == "" || why == TG_WAIT)
+            continue;
         }
 
       g_trade.SetTypeFillingBySymbol(symbol);
@@ -444,22 +622,46 @@ void UpdatePanel()
    string dailyMax = (InpMaxDailyLossPct > 0.0) ? "-" + DoubleToString(InpMaxDailyLossPct, 2) + "%" : "-";
    SetLabel("daily", 94, L("กำไร/ขาดทุนวันนี้: ", "Today P/L: ") + (pnlPct > 0 ? "+" : "") + DoubleToString(pnlPct, 2) + "%  " + L("(จำกัด ", "(limit ") + dailyMax + ")", textClr);
 
-   double nextMax = MaxLotFor(_Symbol);
-   if(InpNoLotIncreaseAfterLoss && g_streak > 0 && g_lastLossLot > 0.0)
-      nextMax = (nextMax > 0.0) ? MathMin(nextMax, g_lastLossLot) : g_lastLossLot;
-   string nextTxt = (g_locked) ? L("ห้ามเปิด", "none") : ((nextMax > 0.0) ? DoubleToString(nextMax, 2) : L("ไม่จำกัด", "no limit"));
-   SetLabel("lot", 114, L("lot ไม้ถัดไปสูงสุด (", "Max lot next trade (") + _Symbol + "): " + nextTxt, textClr);
+   // Lot limits for every symbol group, so the panel is right whatever you trade
+   bool   lossCap = InpNoLotIncreaseAfterLoss && g_streak > 0 && g_lastLossLot > 0.0;
+   string lot1 = "", lot2 = "";
+   if(g_locked)
+      lot1 = L("lot ไม้ถัดไปสูงสุด: ห้ามเปิด", "Max lot next trade: none");
+   else if(InpLotMode == TG_LOT_RISK)
+     {
+      lot1 = (InpMaxRiskPct > 0.0)
+             ? L("เสี่ยงได้ไม่เกิน " + DoubleToString(InpMaxRiskPct, 2) + "% ต่อไม้ (ตั้ง SL ภายใน " + IntegerToString(InpSlGraceSec) + " วิ)",
+                 "Max risk per trade: " + DoubleToString(InpMaxRiskPct, 2) + "% (SL within " + IntegerToString(InpSlGraceSec) + "s)")
+             : L("เสี่ยงต่อไม้: ไม่จำกัด", "Max risk per trade: no limit");
+      if(lossCap)
+         lot2 = L("  หลังแพ้: lot ไม่เกิน ", "  After a loss: lot up to ") + DoubleToString(g_lastLossLot, 2);
+     }
+   else
+     {
+      lot1 = L("lot ไม้ถัดไปสูงสุด:", "Max lot next trade:");
+      for(int g = TG_GRP_EURUSD; g <= TG_GRP_OTHER; g++)
+        {
+         double mx = MaxLotForGroup(g);
+         if(lossCap)
+            mx = (mx > 0.0) ? MathMin(mx, g_lastLossLot) : g_lastLossLot;
+         lot2 += ((g > TG_GRP_EURUSD) ? " · " : "  ") + GroupName(g) + " " +
+                 ((mx > 0.0) ? DoubleToString(mx, 2) : "-");
+        }
+     }
+   SetLabel("lot",  114, lot1, textClr);
+   SetLabel("lot2", 132, lot2, textClr);
 
    string warn = "";
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
       warn = L("! ปุ่ม Algo Trading ปิดอยู่ - TiltGuard ปิดออเดอร์ไม่ได้", "! Algo Trading is OFF - TiltGuard cannot close trades");
    else if(AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
       warn = L("! บัญชี Netting: รองรับแค่บางส่วน", "! Netting account: partial support only");
-   SetLabel("warn", 136, warn, C'255,190,60', 8);
+   SetLabel("warn", 154, warn, C'255,190,60', 8);
 
    // Demo-only reset button, so you can test again without waiting for a new day.
    bool showReset = IsDemoAccount() && g_locked;
-   ObjectSetInteger(0, bg, OBJPROP_YSIZE, showReset ? 185 : 150);
+   ObjectSetInteger(0, bg, OBJPROP_XSIZE, 380);
+   ObjectSetInteger(0, bg, OBJPROP_YSIZE, showReset ? 205 : 170);
    if(showReset)
      {
       if(ObjectFind(0, TG_BTN_RESET) < 0)
@@ -467,7 +669,7 @@ void UpdatePanel()
          ObjectCreate(0, TG_BTN_RESET, OBJ_BUTTON, 0, 0, 0);
          ObjectSetInteger(0, TG_BTN_RESET, OBJPROP_CORNER, CORNER_LEFT_UPPER);
          ObjectSetInteger(0, TG_BTN_RESET, OBJPROP_XDISTANCE, 20);
-         ObjectSetInteger(0, TG_BTN_RESET, OBJPROP_YDISTANCE, 152);
+         ObjectSetInteger(0, TG_BTN_RESET, OBJPROP_YDISTANCE, 172);
          ObjectSetInteger(0, TG_BTN_RESET, OBJPROP_XSIZE, 200);
          ObjectSetInteger(0, TG_BTN_RESET, OBJPROP_YSIZE, 24);
          ObjectSetString(0, TG_BTN_RESET, OBJPROP_FONT, "Tahoma");
@@ -515,6 +717,7 @@ int OnInit()
    g_trade.SetAsyncMode(false);
    g_trade.LogLevel(LOG_LEVEL_ERRORS);
 
+   UpdateRiskModeSince();
    Recalc();
    AcceptExistingPositions();
    Tick();
