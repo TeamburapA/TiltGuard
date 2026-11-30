@@ -34,7 +34,7 @@ input double       InpMaxLotXAUUSD           = 0.05;  // XAUUSD / GOLD
 input double       InpMaxLotOther            = 0.10;  // Other symbols
 
 input group "Display / การแสดงผล"
-input ENUM_TG_LANG InpLanguage               = TG_LANG_TH; // Language
+input ENUM_TG_LANG InpLanguage               = TG_LANG_EN; // Language
 input bool         InpShowPanel              = true;       // Show status panel on chart
 input bool         InpPopupAlerts            = true;       // Popup alert when a trade is blocked
 
